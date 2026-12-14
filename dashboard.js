@@ -4920,13 +4920,23 @@ async function handleSyncNow() {
     const response = await extensionApi.runtime.sendMessage({ type: "sync-now" });
     if (!response?.ok) throw new Error(response?.error || "Sync failed");
 
-    const { pushed, pulled } = response.result;
+    const { pushed = 0, pulled = 0, removed = 0, skipped = 0, oversized = 0, error = null } =
+      response.result || {};
     const parts = [];
     if (pushed > 0) parts.push(`${pushed} pushed`);
     if (pulled > 0) parts.push(`${pulled} pulled`);
-    setSyncStatus(parts.length ? `Synced — ${parts.join(", ")}` : "Already up to date", "success");
+    if (removed > 0) parts.push(`${removed} removed`);
+    if (error) {
+      setSyncStatus(`Sync partly failed: ${error}`, "error");
+    } else if (skipped > 0 || oversized > 0) {
+      if (skipped > 0) parts.push(`${skipped} not synced (Chrome sync storage is full)`);
+      if (oversized > 0) parts.push(`${oversized} too large to sync`);
+      setSyncStatus(`Synced — ${parts.join(", ")}`, "info");
+    } else {
+      setSyncStatus(parts.length ? `Synced — ${parts.join(", ")}` : "Already up to date", "success");
+    }
 
-    if (pulled > 0) {
+    if (pulled > 0 || removed > 0) {
       await loadRecentArchives();
       renderArchiveExplorer();
     }

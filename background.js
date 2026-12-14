@@ -501,13 +501,21 @@ async function deleteArchiveSession(payload) {
   removeMetadataEntriesByBookmarkIds(metadataStore, bookmarkIds);
   removeMetadataEntries(metadataStore, String(removedSession.id), removedSession.title);
 
-  await removeBookmarkTree(String(removedSession.id));
+  // A copy pulled from another device has no bookmarks here. Its id came from
+  // the other device, so it must never be used as a local bookmark id.
+  if (!removedSession.syncedFrom) {
+    await removeBookmarkTree(String(removedSession.id));
+  }
   await removeBookmarkNodes(bookmarkIds);
 
   await extensionApi.storage.local.set({
     [BOOKMARK_METADATA_KEY]: metadataStore,
     [SAVED_SESSIONS_KEY]: savedSessions
   });
+
+  // Record the delete only after it is saved, so a failed save never leaves a
+  // tombstone for a session that still exists.
+  await recordSyncDeletes([removedSession]);
 
   return {
     deletedSessionTitle: removedSession.title
@@ -560,18 +568,28 @@ async function deleteArchiveItem(payload) {
     await removeBookmarkFolderIfEmpty(String(removedItem.bookmarkFolderId));
   }
 
+  let emptiedSession = null;
   if (!session.items.length) {
     const sessionIndex = savedSessions.findIndex((entry) => String(entry.id) === sessionId);
     if (sessionIndex !== -1) {
       savedSessions.splice(sessionIndex, 1);
     }
-    await removeBookmarkTree(sessionId);
+    emptiedSession = session;
+    if (!session.syncedFrom) {
+      await removeBookmarkTree(sessionId);
+    }
   }
 
   await extensionApi.storage.local.set({
     [BOOKMARK_METADATA_KEY]: metadataStore,
     [SAVED_SESSIONS_KEY]: savedSessions
   });
+
+  // A session emptied by deleting its last tab is a deleted session: tell the
+  // other devices, after the change is saved.
+  if (emptiedSession) {
+    await recordSyncDeletes([emptiedSession]);
+  }
 
   return {
     deletedTitle: removedItem.title,
@@ -628,7 +646,9 @@ async function bulkDeleteArchiveItems(payload) {
   // Delete entire sessions that are now empty
   const emptySessions = savedSessions.filter((s) => !s.items.length);
   for (const emptySession of emptySessions) {
-    await removeBookmarkTree(String(emptySession.id));
+    if (!emptySession.syncedFrom) {
+      await removeBookmarkTree(String(emptySession.id));
+    }
     removeMetadataEntries(metadataStore, String(emptySession.id), emptySession.title);
   }
 
@@ -638,6 +658,8 @@ async function bulkDeleteArchiveItems(payload) {
     [BOOKMARK_METADATA_KEY]: metadataStore,
     [SAVED_SESSIONS_KEY]: updatedSessions
   });
+
+  await recordSyncDeletes(emptySessions);
 
   return { deletedTabCount: bookmarkIdsToRemove.length, deletedSessionCount: emptySessions.length };
 }
@@ -1963,87 +1985,309 @@ async function updateEnrichmentStatuses(sessionIds, status, allowedCurrentStatus
   return changed;
 }
 
-// ── Sync ──────────────────────────────────────────────────────────────────────
+// ── Cross-device sync ────────────────────────────────────────────────────────
+//
+// Each session gets a stable random syncId and remembers the device that saved
+// it (origin). Only the origin device writes a session's sync record, so two
+// devices can no longer overwrite each other just because their local bookmark
+// folder IDs happen to match. Copies pulled from other devices are never pushed
+// back. Deleting a session adds its syncId to a shared list of deleted IDs, so
+// it disappears from the other devices instead of coming back.
+//
+// Writes stay inside Chrome's storage.sync limits: 8,192 bytes per item,
+// 102,400 bytes in total, 512 items, and a small number of writes per minute.
+// Unchanged sessions are not rewritten, and all changes go out in one set()
+// and one remove() call.
+
+const SYNC_RECORD_PREFIX = "sync:s:";
+const SYNC_TOMBSTONES_KEY = "sync:deleted";
+const LEGACY_SYNC_INDEX_KEY = SYNC_INDEX_KEY;
+const SYNC_PENDING_DELETES_KEY = "syncPendingDeletes";
+const SYNC_PUSHED_HASHES_KEY = "syncPushedHashes";
+const SYNC_RECORD_VERSION = 2;
+const SYNC_ITEM_BYTE_LIMIT = 8192 - 256; // headroom under QUOTA_BYTES_PER_ITEM
+const SYNC_TOTAL_BYTE_LIMIT = 102400 - 4096; // headroom under QUOTA_BYTES
+const SYNC_MAX_ITEMS = 500; // under MAX_ITEMS (512)
+const SYNC_MAX_TOMBSTONES = 150;
+const SYNC_MAX_TITLE_LENGTH = 200;
+const SYNC_MAX_CATEGORIES = 40;
+const SYNC_MAX_CATEGORY_LENGTH = 60;
+
+function newSyncId() {
+  if (globalThis.crypto?.randomUUID) {
+    return globalThis.crypto.randomUUID();
+  }
+  return `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function syncItemBytes(key, value) {
+  return key.length + new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
+function hashString(text) {
+  let hash = 5381;
+  for (let i = 0; i < text.length; i++) {
+    hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0;
+  }
+  return String(hash >>> 0);
+}
+
+// Call this with sessions that were removed locally, after the removal is saved.
+async function recordSyncDeletes(removedSessions) {
+  const syncIds = (removedSessions || [])
+    .map((session) => session?.syncId)
+    .filter((id) => typeof id === "string" && id);
+  if (!syncIds.length) return;
+  const pending = await getStoredArray(SYNC_PENDING_DELETES_KEY);
+  await extensionApi.storage.local.set({
+    [SYNC_PENDING_DELETES_KEY]: [...new Set([...pending, ...syncIds])]
+  });
+}
+
+// Build a compact record for one session that fits in a single sync item.
+// Returns fits: false when even a record with no tabs is over the item limit,
+// so the caller can skip it instead of failing the whole batch.
+function buildSyncRecord(session, updatedAt) {
+  const categoryOf = (item) =>
+    String(item.category || "Uncategorized").slice(0, SYNC_MAX_CATEGORY_LENGTH);
+  const categories = [...new Set((session.items || []).map(categoryOf))].slice(0, SYNC_MAX_CATEGORIES);
+  const fullItems = (session.items || [])
+    .filter((item) => item && item.url)
+    .map((item) => [
+      item.url,
+      item.title && item.title !== item.url ? String(item.title).slice(0, 200) : "",
+      Math.max(0, categories.indexOf(categoryOf(item))),
+      Array.isArray(item.tags) ? item.tags.slice(0, 8) : []
+    ]);
+
+  const record = {
+    v: SYNC_RECORD_VERSION,
+    syncId: session.syncId,
+    origin: session.syncOrigin,
+    title: String(session.title || "").slice(0, SYNC_MAX_TITLE_LENGTH),
+    createdAt: session.createdAt,
+    updatedAt,
+    categories,
+    items: fullItems,
+    droppedCount: 0
+  };
+
+  const key = SYNC_RECORD_PREFIX + session.syncId;
+  const fits = () => syncItemBytes(key, record) <= SYNC_ITEM_BYTE_LIMIT;
+
+  // Shrink in steps: drop tags, then titles, then trailing tabs.
+  if (!fits()) record.items = record.items.map(([url, title, cat]) => [url, title, cat, []]);
+  if (!fits()) record.items = record.items.map(([url, , cat]) => [url, "", cat, []]);
+  while (!fits() && record.items.length) {
+    const overshoot = syncItemBytes(key, record) - SYNC_ITEM_BYTE_LIMIT;
+    const avg = Math.max(1, Math.ceil(JSON.stringify(record.items).length / record.items.length));
+    const drop = Math.min(record.items.length, Math.max(1, Math.ceil(overshoot / avg)));
+    record.items = record.items.slice(0, record.items.length - drop);
+  }
+  record.droppedCount = fullItems.length - record.items.length;
+
+  return { key, record, fits: fits() };
+}
+
+function sessionFromSyncRecord(record) {
+  const categories = Array.isArray(record.categories) && record.categories.length
+    ? record.categories
+    : ["Synced"];
+  const items = (record.items || []).map(([url, title, catIndex, tags]) => ({
+    title: title || url,
+    url,
+    hostname: safeHostname(url),
+    category: categories[catIndex] || categories[0],
+    tags: Array.isArray(tags) ? tags : [],
+    description: "",
+    summary: "",
+    capturedAt: record.createdAt,
+    archivedAt: record.updatedAt || record.createdAt
+  }));
+  const usedCategories = [...new Set(items.map((item) => item.category))];
+
+  return {
+    id: `sync-${record.syncId}`,
+    syncId: record.syncId,
+    syncOrigin: record.origin,
+    syncedFrom: record.origin,
+    syncUpdatedAt: record.updatedAt,
+    syncDroppedCount: record.droppedCount || 0,
+    title: record.title,
+    createdAt: record.createdAt,
+    tabCount: items.length,
+    categoryCount: usedCategories.length,
+    bookmarkIds: [],
+    categories: usedCategories,
+    categoryMeta: usedCategories.map((name) => ({ name, description: "", tags: [] })),
+    items,
+    aiEnrichmentStatus: "done"
+  };
+}
 
 async function syncNow() {
-  const savedSessions = await getStoredArray(SAVED_SESSIONS_KEY);
   const deviceId = await getDeviceId();
+  let savedSessions = await getStoredArray(SAVED_SESSIONS_KEY);
+  const pushedHashes = await getStoredObject(SYNC_PUSHED_HASHES_KEY);
+  const pendingDeletes = await getStoredArray(SYNC_PENDING_DELETES_KEY);
+  const syncData = await extensionApi.storage.sync.get(null);
 
-  // Push all local sessions to sync storage
-  const localIds = savedSessions.map((s) => String(s.id));
-  let pushed = 0;
-
+  // 1. Give every locally saved session a stable identity (one-time migration).
   for (const session of savedSessions) {
-    const key = SYNC_KEY_PREFIX + session.id;
-    const allTags = [...new Set((session.items || []).flatMap((i) => i.tags || []))];
-    const lightSession = {
-      id: String(session.id),
-      title: session.title,
-      createdAt: session.createdAt,
-      deviceId,
-      categories: session.categories || [],
-      tags: allTags,
-      urls: (session.items || []).map((i) => i.url)
-    };
-
-    const serialized = JSON.stringify(lightSession);
-    if (serialized.length > 8000) {
-      // Trim URLs to fit — keep metadata intact
-      lightSession.urls = lightSession.urls.slice(0, Math.floor(8000 / serialized.length * lightSession.urls.length));
+    if (!session.syncId && session.syncedFrom) {
+      // A copy pulled by the old sync code. Its id is another device's bookmark
+      // id, which can match a local folder, so give it a safe id and keep it
+      // as a local-only copy.
+      session.id = `sync-legacy-${newSyncId()}`;
+      session.syncExcluded = true;
     }
+    if (!session.syncId) {
+      session.syncId = newSyncId();
+    }
+    if (!session.syncOrigin) {
+      session.syncOrigin = session.syncedFrom || deviceId;
+    }
+  }
 
-    await extensionApi.storage.sync.set({ [key]: lightSession });
+  // 2. Merge deletions: shared tombstones plus what this device deleted.
+  const tombstones = Array.isArray(syncData[SYNC_TOMBSTONES_KEY]) ? syncData[SYNC_TOMBSTONES_KEY] : [];
+  const deletedIds = new Set([...tombstones, ...pendingDeletes]);
+  const keysToRemove = new Set();
+  let removed = 0;
+
+  for (const syncId of pendingDeletes) {
+    if (syncData[SYNC_RECORD_PREFIX + syncId]) {
+      keysToRemove.add(SYNC_RECORD_PREFIX + syncId);
+    }
+  }
+
+  savedSessions = savedSessions.filter((session) => {
+    if (!deletedIds.has(session.syncId)) return true;
+    if (session.syncedFrom) {
+      // A copy pulled from another device: the session was deleted elsewhere.
+      removed++;
+      return false;
+    }
+    // This device saved it and another device deleted it: keep the local
+    // bookmarks, but stop syncing it so it doesn't come back.
+    session.syncExcluded = true;
+    if (syncData[SYNC_RECORD_PREFIX + session.syncId]) {
+      keysToRemove.add(SYNC_RECORD_PREFIX + session.syncId);
+    }
+    return true;
+  });
+
+  // 3. Pull sessions saved on other devices.
+  let pulled = 0;
+  const bySyncId = new Map(savedSessions.map((session, index) => [session.syncId, index]));
+
+  for (const [key, record] of Object.entries(syncData)) {
+    if (!key.startsWith(SYNC_RECORD_PREFIX) || keysToRemove.has(key)) continue;
+    if (!record || record.v !== SYNC_RECORD_VERSION || !record.syncId) continue;
+    if (record.origin === deviceId || deletedIds.has(record.syncId)) continue;
+
+    const existingIndex = bySyncId.get(record.syncId);
+    if (existingIndex === undefined) {
+      savedSessions.unshift(sessionFromSyncRecord(record));
+      pulled++;
+    } else {
+      const existing = savedSessions[existingIndex];
+      if (existing.syncedFrom && existing.syncUpdatedAt !== record.updatedAt) {
+        savedSessions[existingIndex] = sessionFromSyncRecord(record);
+        pulled++;
+      }
+    }
+  }
+  savedSessions.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+
+  // 4. Work out what to clean up in sync storage before counting the quota.
+  const ownSessions = savedSessions.filter(
+    (session) => session.syncOrigin === deviceId && !session.syncedFrom && !session.syncExcluded
+  );
+  const ownKeys = new Set(ownSessions.map((session) => SYNC_RECORD_PREFIX + session.syncId));
+
+  // Old-format records (keyed by local bookmark IDs) are what caused the
+  // collisions. Remove this device's own, plus the old shared index. Other
+  // devices' old records stay until they upgrade, and still count toward quota.
+  for (const [key, value] of Object.entries(syncData)) {
+    if (key.startsWith(SYNC_KEY_PREFIX) && value?.deviceId === deviceId) keysToRemove.add(key);
+    // A record this device wrote for a session it no longer has just wastes quota.
+    if (key.startsWith(SYNC_RECORD_PREFIX) && value?.origin === deviceId && !ownKeys.has(key)) {
+      keysToRemove.add(key);
+    }
+  }
+  if (LEGACY_SYNC_INDEX_KEY in syncData) keysToRemove.add(LEGACY_SYNC_INDEX_KEY);
+
+  // 5. Push this device's own sessions that changed, newest first, within quota.
+  let budgetBytes = 0;
+  let budgetItems = 0;
+  for (const [key, value] of Object.entries(syncData)) {
+    if (ownKeys.has(key) || keysToRemove.has(key) || key === SYNC_TOMBSTONES_KEY) continue;
+    budgetBytes += syncItemBytes(key, value);
+    budgetItems++;
+  }
+
+  const nextTombstones = [...deletedIds].slice(-SYNC_MAX_TOMBSTONES);
+  budgetBytes += syncItemBytes(SYNC_TOMBSTONES_KEY, nextTombstones);
+  budgetItems++;
+
+  const toWrite = {};
+  const nextHashes = {};
+  let pushed = 0;
+  let skipped = 0;
+  let oversized = 0;
+
+  for (const session of ownSessions) {
+    const { key, record, fits } = buildSyncRecord(session, "");
+    if (!fits) {
+      // Even with no tabs this record is over the per-item limit. Skip just
+      // this session instead of letting it fail the whole batch.
+      oversized++;
+      continue;
+    }
+    const { updatedAt: _ignored, ...content } = record;
+    const hash = hashString(JSON.stringify(content));
+    const bytes = syncItemBytes(key, { ...record, updatedAt: new Date().toISOString() });
+
+    if (budgetBytes + bytes > SYNC_TOTAL_BYTE_LIMIT || budgetItems + 1 > SYNC_MAX_ITEMS) {
+      skipped++;
+      continue;
+    }
+    budgetBytes += bytes;
+    budgetItems++;
+    nextHashes[session.syncId] = hash;
+
+    if (pushedHashes[session.syncId] === hash && syncData[key]) continue;
+    record.updatedAt = new Date().toISOString();
+    toWrite[key] = record;
     pushed++;
   }
 
-  await extensionApi.storage.sync.set({ [SYNC_INDEX_KEY]: localIds });
+  const tombstonesChanged =
+    JSON.stringify(nextTombstones) !== JSON.stringify(tombstones);
+  if (tombstonesChanged) toWrite[SYNC_TOMBSTONES_KEY] = nextTombstones;
 
-  // Pull sessions from other devices
-  const syncData = await extensionApi.storage.sync.get(null);
-  const remoteKeys = Object.keys(syncData).filter(
-    (k) => k.startsWith(SYNC_KEY_PREFIX)
-  );
-  let pulled = 0;
+  // Save local changes first, so a failed sync write never loses them.
+  await extensionApi.storage.local.set({ [SAVED_SESSIONS_KEY]: savedSessions });
 
-  for (const key of remoteKeys) {
-    const remote = syncData[key];
-    if (!remote || remote.deviceId === deviceId) continue;
-    if (localIds.includes(String(remote.id))) continue;
-
-    // Import lightweight remote session into local storage
-    const remoteSession = {
-      id: remote.id,
-      title: remote.title,
-      createdAt: remote.createdAt,
-      tabCount: remote.urls.length,
-      categoryCount: remote.categories.length,
-      bookmarkIds: [],
-      categories: remote.categories,
-      categoryMeta: remote.categories.map((name) => ({ name, description: "", tags: [] })),
-      items: remote.urls.map((url) => ({
-        title: url,
-        url,
-        hostname: safeHostname(url),
-        category: remote.categories[0] || "Synced",
-        tags: [],
-        description: "",
-        summary: "",
-        capturedAt: remote.createdAt,
-        archivedAt: new Date().toISOString()
-      })),
-      aiEnrichmentStatus: "done",
-      syncedFrom: remote.deviceId
-    };
-
-    savedSessions.unshift(remoteSession);
-    pulled++;
+  let writeError = null;
+  try {
+    if (keysToRemove.size) {
+      await extensionApi.storage.sync.remove([...keysToRemove]);
+    }
+    if (Object.keys(toWrite).length) {
+      await extensionApi.storage.sync.set(toWrite);
+    }
+    await extensionApi.storage.local.set({
+      [SYNC_PUSHED_HASHES_KEY]: nextHashes,
+      [SYNC_PENDING_DELETES_KEY]: []
+    });
+  } catch (error) {
+    writeError = error instanceof Error ? error.message : String(error);
+    pushed = 0;
   }
 
-  if (pulled > 0) {
-    await extensionApi.storage.local.set({ [SAVED_SESSIONS_KEY]: savedSessions });
-  }
-
-  return { pushed, pulled };
+  return { pushed, pulled, removed, skipped, oversized, error: writeError };
 }
 
 const ENRICHMENT_RESPONSE_SCHEMA = {
@@ -2281,12 +2525,6 @@ async function workspaceSearchLibrary({ topic }) {
   return { items, keywords, excludedCounts, categoryCounts };
 }
 
-const WORKSPACE_YOUTUBE_PATTERNS = [
-  /^https?:\/\/(www\.)?youtube\.com\/watch/i,
-  /^https?:\/\/youtu\.be\//i,
-  /^https?:\/\/(www\.)?youtube\.com\/shorts\//i
-];
-
 const WORKSPACE_UNFETCHABLE_PATTERNS = [
   /^https?:\/\/(www\.)?netflix\.com/i,
   /^https?:\/\/(www\.)?spotify\.com/i,
@@ -2298,10 +2536,6 @@ const WORKSPACE_UNFETCHABLE_PATTERNS = [
   /^chrome(-extension)?:\/\//i,
   /^file:\/\//i
 ];
-
-function isYoutubeUrl(url) {
-  return WORKSPACE_YOUTUBE_PATTERNS.some((re) => re.test(url));
-}
 
 function isUnfetchableUrl(url) {
   return WORKSPACE_UNFETCHABLE_PATTERNS.some((re) => re.test(url));
@@ -2317,133 +2551,6 @@ function classifyUnfetchable(url) {
   if (/facebook\.com/i.test(url)) return "Facebook (requires login)";
   if (/instagram\.com/i.test(url)) return "Instagram (requires login)";
   return "unsupported URL type";
-}
-
-function normalizeYoutubeUrl(url) {
-  const id = extractYoutubeVideoId(url);
-  return id ? `https://www.youtube.com/watch?v=${id}` : url;
-}
-
-function extractYoutubeVideoId(url) {
-  const shortMatch = url.match(/youtu\.be\/([\w-]{6,})/i);
-  if (shortMatch) return shortMatch[1];
-  const shortsMatch = url.match(/youtube\.com\/shorts\/([\w-]{6,})/i);
-  if (shortsMatch) return shortsMatch[1];
-  const vMatch = url.match(/[?&]v=([\w-]{6,})/i);
-  if (vMatch) return vMatch[1];
-  return null;
-}
-
-// ── YouTube transcript extraction ──
-// Primary: Innertube /player endpoint. Fallback: HTML scrape of ytInitialPlayerResponse.
-
-async function getYoutubeTranscript(videoId, preferLang = "en") {
-  // Try Innertube WEB client first
-  try {
-    const player = await fetchInnertubePlayer(videoId, "WEB");
-    return await pickAndFetchTrack(player, preferLang);
-  } catch (err) {
-    console.warn("Innertube WEB failed, trying ANDROID", err?.message);
-  }
-  // Try Innertube ANDROID client (bypasses some restrictions)
-  try {
-    const player = await fetchInnertubePlayer(videoId, "ANDROID");
-    return await pickAndFetchTrack(player, preferLang);
-  } catch (err) {
-    console.warn("Innertube ANDROID failed, trying HTML scrape", err?.message);
-  }
-  // Fallback: HTML scrape
-  return await getTranscriptViaHTML(videoId, preferLang);
-}
-
-async function fetchInnertubePlayer(videoId, client = "WEB") {
-  const clients = {
-    WEB: { clientName: "WEB", clientVersion: "2.20250530.01.00" },
-    ANDROID: { clientName: "ANDROID", clientVersion: "19.09.37", androidSdkVersion: 30 }
-  };
-  const res = await fetch(
-    "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "omit",
-      body: JSON.stringify({
-        context: { client: clients[client] },
-        videoId,
-        contentCheckOk: true,
-        racyCheckOk: true
-      })
-    }
-  );
-  if (!res.ok) throw new Error(`innertube ${res.status}`);
-  return await res.json();
-}
-
-async function getTranscriptViaHTML(videoId, preferLang = "en") {
-  const res = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
-    credentials: "omit",
-    headers: {
-      "Accept-Language": "en-US,en;q=0.9",
-      "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-    }
-  });
-  if (!res.ok) throw new Error(`YT HTML ${res.status}`);
-  const html = await res.text();
-
-  const marker = "ytInitialPlayerResponse = ";
-  const start = html.indexOf(marker);
-  if (start === -1) throw new Error("ytInitialPlayerResponse not found");
-  const jsonStart = start + marker.length;
-  let depth = 0, i = jsonStart, inStr = false, esc = false;
-  for (; i < html.length; i++) {
-    const c = html[i];
-    if (inStr) {
-      if (esc) esc = false;
-      else if (c === "\\") esc = true;
-      else if (c === '"') inStr = false;
-    } else {
-      if (c === '"') inStr = true;
-      else if (c === "{") depth++;
-      else if (c === "}") { depth--; if (depth === 0) { i++; break; } }
-    }
-  }
-  const player = JSON.parse(html.slice(jsonStart, i));
-  return await pickAndFetchTrack(player, preferLang);
-}
-
-async function pickAndFetchTrack(player, preferLang = "en") {
-  const tracks = player?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
-  if (!tracks?.length) throw new Error("NO_CAPTIONS");
-
-  // Priority: manual in preferred lang > manual any > asr in preferred lang > asr any
-  const score = (t) =>
-    (t.kind !== "asr" ? 10 : 0) + (t.languageCode === preferLang ? 5 : 0);
-  const track = [...tracks].sort((a, b) => score(b) - score(a))[0];
-
-  const url = new URL(track.baseUrl);
-  url.searchParams.set("fmt", "json3");
-  const r = await fetch(url.toString(), { credentials: "omit" });
-  if (!r.ok) throw new Error(`timedtext ${r.status}`);
-
-  const text = await r.text();
-  if (!text.trim()) throw new Error("EMPTY_TRANSCRIPT");
-  const data = JSON.parse(text);
-
-  const segments = (data.events || [])
-    .filter((e) => e.segs)
-    .map((e) => e.segs.map((s) => s.utf8 || "").join("").replace(/\n/g, " "))
-    .filter((t) => t.trim());
-
-  const plainText = segments.join(" ").replace(/\s+/g, " ").trim();
-  if (!plainText) throw new Error("EMPTY_TRANSCRIPT");
-
-  return {
-    languageCode: track.languageCode,
-    kind: track.kind === "asr" ? "auto" : "manual",
-    plainText
-  };
 }
 
 async function workspaceGenerateProject({ topic, items, customPrompt }) {
