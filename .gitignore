@@ -1,0 +1,19 @@
+.worktrees/
+
+# Local tooling and planning artifacts
+.claude/
+.codex
+.superpowers/
+CLAUDE.md
+IMPLEMENTATION_PLAN.md
+
+# Non-core support assets
+docs/
+output/
+
+# OS noise
+.DS_Store
+
+# Packaged builds
+*.zip
+obsidian-extension/

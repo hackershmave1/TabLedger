@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TabLedger</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell dashboard-shell">
+      <section class="hero-card">
+        <div class="hero-top-row">
+          <div class="brand-lockup">
+            <div class="brand-mark" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <div>
+              <p class="eyebrow">From tab chaos to structured knowledge</p>
+              <h1>TabLedger</h1>
+            </div>
+          </div>
+          <div class="settings-shell">
+            <button
+              id="settings-toggle"
+              class="ghost-button settings-toggle"
+              type="button"
+              aria-expanded="false"
+              aria-controls="settings-panel"
+              aria-label="Open settings"
+            >
+              <svg viewBox="0 0 16 16" fill="currentColor" class="icon" aria-hidden="true"><path d="M9.796 1.343c-.527-1.79-3.065-1.79-3.592 0l-.094.319a.873.873 0 01-1.255.52l-.292-.16c-1.64-.892-3.433.902-2.54 2.541l.159.292a.873.873 0 01-.52 1.255l-.319.094c-1.79.527-1.79 3.065 0 3.592l.319.094a.873.873 0 01.52 1.255l-.16.292c-.892 1.64.901 3.434 2.541 2.54l.292-.159a.873.873 0 011.255.52l.094.319c.527 1.79 3.065 1.79 3.592 0l.094-.319a.873.873 0 011.255-.52l.292.16c1.64.893 3.434-.902 2.54-2.541l-.159-.292a.873.873 0 01.52-1.255l.319-.094c1.79-.527 1.79-3.065 0-3.592l-.319-.094a.873.873 0 01-.52-1.255l.16-.292c.893-1.64-.902-3.433-2.541-2.54l-.292.159a.873.873 0 01-1.255-.52zm-2.633.283c.246-.835 1.428-.835 1.674 0l.094.319a1.873 1.873 0 002.693 1.115l.291-.16c.764-.415 1.6.42 1.184 1.185l-.159.292a1.873 1.873 0 001.116 2.692l.318.094c.835.246.835 1.428 0 1.674l-.319.094a1.873 1.873 0 00-1.115 2.693l.16.291c.415.764-.42 1.6-1.185 1.184l-.291-.159a1.873 1.873 0 00-2.693 1.116l-.094.318c-.246.835-1.428.835-1.674 0l-.094-.319a1.873 1.873 0 00-2.692-1.115l-.292.16c-.764.415-1.6-.42-1.184-1.185l.159-.291A1.873 1.873 0 003.06 9.377l-.318-.094c-.835-.246-.835-1.428 0-1.674l.319-.094A1.873 1.873 0 004.176 4.82l-.16-.292c-.415-.764.42-1.6 1.185-1.184l.292.159a1.873 1.873 0 002.692-1.115z"/></svg>
+            </button>
+            <section id="settings-panel" class="settings-panel" hidden>
+              <p class="eyebrow">Settings</p>
+              <h2 class="sr-only">Settings</h2>
+              <h3>Save Rules</h3>
+              <label class="settings-option">
+                <input id="dedupe-within-session" type="checkbox" />
+                <span>
+                  <strong>Deduplicate in this session</strong>
+                  <small>Skip repeated URLs inside the current capture when saving.</small>
+                </span>
+              </label>
+              <label class="settings-option">
+                <input id="dedupe-across-sessions" type="checkbox" />
+                <span>
+                  <strong>Deduplicate across the library</strong>
+                  <small>Skip URLs that already exist in saved library sessions.</small>
+                </span>
+              </label>
+              <div class="settings-section">
+                <h3>Obsidian</h3>
+                <div class="settings-api-block">
+                  <label class="field">
+                    <span>Vault Name</span>
+                    <input
+                      id="obsidian-vault"
+                      type="text"
+                      placeholder="My Vault"
+                      spellcheck="false"
+                    />
+                    <small>The name of your Obsidian vault (required for Workspace export).</small>
+                  </label>
+                </div>
+              </div>
+              <div class="settings-section">
+                <h3>AI</h3>
+                <div class="settings-api-block">
+                  <label class="field">
+                    <span>API Key</span>
+                    <div class="settings-input-row">
+                      <input
+                        id="gemini-api-key"
+                        type="password"
+                        placeholder="AIza..."
+                        autocomplete="off"
+                        spellcheck="false"
+                      />
+                      <button
+                        id="toggle-gemini-api-key-visibility"
+                        class="ghost-button small-button"
+                        type="button"
+                        aria-pressed="false"
+                        aria-label="Show Gemini API key"
+                      >
+                        Show
+                      </button>
+                    </div>
+                    <small>
+                      Get yours at
+                      <a
+                        href="https://aistudio.google.com/app/apikey"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        aistudio.google.com
+                      </a>
+                    </small>
+                  </label>
+                  <label class="field">
+                    <span>Model</span>
+                    <input
+                      id="gemini-model"
+                      type="text"
+                      placeholder="gemini-2.5-flash"
+                      spellcheck="false"
+                    />
+                    <small>Optional. Default: gemini-2.5-flash</small>
+                  </label>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="hero-context-panel">
+          <div class="hero-context-copy">
+            <p id="hero-context-eyebrow" class="eyebrow">Capture</p>
+            <h2 id="hero-context-title">Capture and review your current session</h2>
+            <p id="hero-context-body" class="hero-context-body">
+              Start with a fresh capture, then clean up categories, notes, and tags before saving.
+            </p>
+          </div>
+          <p id="hero-context-note" class="hero-context-note"></p>
+        </div>
+        <div class="hero-actions">
+          <button id="scan-all" class="primary-button">Capture All Windows</button>
+          <button id="proceed-to-save" class="primary-button" type="button">
+            Name &amp; Save →
+          </button>
+          <button id="save-bookmarks" class="primary-button" disabled>
+            Save to Library →
+          </button>
+          <button id="back-to-review" class="ghost-button" type="button">
+            ← Back to Review
+          </button>
+          <button id="export-json" class="ghost-button" disabled>
+            Export JSON
+          </button>
+        </div>
+      </section>
+
+      <section class="panel controls-panel">
+        <div id="phase-strip" class="phase-strip" role="list" aria-label="Workflow progress">
+          <div class="phase-step" data-phase="capture" role="listitem">
+            <span class="phase-number" aria-hidden="true">1</span>
+            <span class="phase-label">Capture</span>
+          </div>
+          <div class="phase-connector" aria-hidden="true"></div>
+          <div class="phase-step" data-phase="review" role="listitem">
+            <span class="phase-number" aria-hidden="true">2</span>
+            <span class="phase-label">Review</span>
+          </div>
+          <div class="phase-connector" aria-hidden="true"></div>
+          <div class="phase-step" data-phase="save" role="listitem">
+            <span class="phase-number" aria-hidden="true">3</span>
+            <span class="phase-label">Save</span>
+          </div>
+        </div>
+        <p id="phase-copy" class="phase-copy"></p>
+        <div class="session-row">
+          <div id="session-name-field">
+            <label class="field">
+              <span>Session name</span>
+              <input
+                id="session-name"
+                type="text"
+                placeholder="Incident review, research batch, sprint planning..."
+              />
+            </label>
+          </div>
+          <div id="filter-query-field">
+            <label class="field compact-search">
+              <span>Search Capture</span>
+              <input
+                id="filter-query"
+                type="text"
+                placeholder="Search by title, URL, tag, or summary"
+              />
+            </label>
+          </div>
+          <div class="summary-strip">
+            <div>
+              <strong id="tab-count">0</strong>
+              <span>tabs</span>
+            </div>
+            <div>
+              <strong id="category-count">0</strong>
+              <span>categories</span>
+            </div>
+            <div>
+              <strong id="skipped-count">0</strong>
+              <span title="URLs skipped due to duplicates or unsupported tab types (e.g. chrome://)">skipped</span>
+            </div>
+          </div>
+        </div>
+        <div class="toolbar-row">
+          <p class="panel-note">
+            Tip: Use <strong>Enrich with AI</strong> to fill metadata for the whole capture before saving.
+          </p>
+          <button id="reset-draft" class="ghost-button" disabled>Clear Capture</button>
+        </div>
+        <p id="status-message" class="status-message" aria-live="polite"></p>
+      </section>
+
+      <div id="view-tab-bar" class="view-tab-bar" role="tablist" aria-label="View selector">
+        <button
+          id="view-tab-draft"
+          class="view-tab"
+          role="tab"
+          aria-selected="true"
+          aria-controls="draft-pane"
+          aria-label="Switch to Capture view"
+          type="button"
+        >
+          <span class="view-tab-label">Capture</span>
+          <span class="view-tab-detail">Review and save current tabs</span>
+        </button>
+        <button
+          id="view-tab-library"
+          class="view-tab"
+          role="tab"
+          aria-selected="false"
+          aria-controls="library-pane"
+          aria-label="Switch to Library view"
+          type="button"
+        >
+          <span class="view-tab-label">Library</span>
+          <span class="view-tab-detail">Search, reopen, sync, and organize saved sessions</span>
+        </button>
+        <button
+          id="view-tab-workspace"
+          class="view-tab"
+          role="tab"
+          aria-selected="false"
+          aria-controls="workspace-pane"
+          aria-label="Switch to Workspace view"
+          type="button"
+        >
+          <span class="view-tab-label">Workspace</span>
+          <span class="view-tab-detail">Select sources and generate a project kit</span>
+        </button>
+      </div>
+
+      <section id="layout-panel" class="panel layout-panel">
+        <div id="draft-pane" class="draft-column">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Capture</p>
+              <h2 tabindex="-1">Review current capture</h2>
+            </div>
+            <div class="draft-actions">
+              <button id="toggle-draft-collapse" class="ghost-button small-button" type="button" disabled>
+                Expand All
+              </button>
+              <button id="bulk-fill-ai" class="ghost-button small-button draft-ai-button" type="button">
+                <svg viewBox="0 0 16 16" fill="currentColor" class="icon tab-ai-icon" aria-hidden="true"><path d="M8 0L9.5 6.5L16 8L9.5 9.5L8 16L6.5 9.5L0 8L6.5 6.5Z"/></svg>
+                <span>Enrich with AI</span>
+              </button>
+              <button id="bulk-ai-pause" class="ghost-button small-button" type="button" hidden>
+                <svg viewBox="0 0 16 16" fill="currentColor" class="icon" aria-hidden="true"><path d="M5.5 3.5A1.5 1.5 0 017 5v6a1.5 1.5 0 01-3 0V5a1.5 1.5 0 011.5-1.5zm5 0A1.5 1.5 0 0112 5v6a1.5 1.5 0 01-3 0V5a1.5 1.5 0 011.5-1.5z"/></svg>
+                Pause
+              </button>
+              <button id="bulk-ai-stop" class="ghost-button small-button" type="button" hidden>
+                <svg viewBox="0 0 16 16" fill="currentColor" class="icon" aria-hidden="true"><path d="M4.646 4.646a.5.5 0 01.708 0L8 7.293l2.646-2.647a.5.5 0 01.708.708L8.707 8l2.647 2.646a.5.5 0 01-.708.708L8 8.707l-2.646 2.647a.5.5 0 01-.708-.708L7.293 8 4.646 5.354a.5.5 0 010-.708z"/></svg>
+                Stop
+              </button>
+            </div>
+          </div>
+          <div id="categories" class="category-list">
+            <div class="empty-state">
+              <h3>No capture yet</h3>
+              <p>
+                Capture all open windows to generate a working capture. Then review each tab,
+                its category, description, summary, and tags before saving.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <aside id="library-pane" class="history-column">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Library</p>
+              <h2 tabindex="-1">Saved sessions</h2>
+            </div>
+            <div class="library-actions">
+              <button id="library-bulk-fill-ai" class="ghost-button small-button draft-ai-button" type="button">
+                <svg viewBox="0 0 16 16" fill="currentColor" class="icon tab-ai-icon" aria-hidden="true"><path d="M8 0L9.5 6.5L16 8L9.5 9.5L8 16L6.5 9.5L0 8L6.5 6.5Z"/></svg>
+                <span>Enrich with AI</span>
+              </button>
+              <button id="library-bulk-ai-pause" class="ghost-button small-button" type="button" hidden>
+                <svg viewBox="0 0 16 16" fill="currentColor" class="icon" aria-hidden="true"><path d="M5.5 3.5A1.5 1.5 0 017 5v6a1.5 1.5 0 01-3 0V5a1.5 1.5 0 011.5-1.5zm5 0A1.5 1.5 0 0112 5v6a1.5 1.5 0 01-3 0V5a1.5 1.5 0 011.5-1.5z"/></svg>
+                Pause
+              </button>
+              <button id="library-bulk-ai-stop" class="ghost-button small-button" type="button" hidden>
+                <svg viewBox="0 0 16 16" fill="currentColor" class="icon" aria-hidden="true"><path d="M4.646 4.646a.5.5 0 01.708 0L8 7.293l2.646-2.647a.5.5 0 01.708.708L8.707 8l2.647 2.646a.5.5 0 01-.708.708L8 8.707l-2.646 2.647a.5.5 0 01-.708-.708L7.293 8 4.646 5.354a.5.5 0 010-.708z"/></svg>
+                Stop
+              </button>
+              <button id="sync-now" class="ghost-button small-button sync-button" type="button" title="Sync sessions across devices">
+                <svg viewBox="0 0 16 16" fill="currentColor" class="icon sync-icon" aria-hidden="true"><path fill-rule="evenodd" d="M1 11.5a.5.5 0 00.5.5h11.793l-3.147 3.146a.5.5 0 00.708.708l4-4a.5.5 0 000-.708l-4-4a.5.5 0 00-.708.708L13.293 11H1.5a.5.5 0 00-.5.5zm14-7a.5.5 0 01-.5.5H2.707l3.147 3.146a.5.5 0 11-.708.708l-4-4a.5.5 0 010-.708l4-4a.5.5 0 11.708.708L2.707 4H14.5a.5.5 0 01.5.5z"/></svg>
+                <span>Sync</span>
+              </button>
+              <button id="import-toggle" class="ghost-button small-button" type="button" aria-expanded="false" aria-controls="import-panel">
+                <svg viewBox="0 0 16 16" fill="currentColor" class="icon" aria-hidden="true"><path fill-rule="evenodd" d="M8 1a.5.5 0 01.5.5v11.793l3.146-3.147a.5.5 0 01.708.708l-4 4a.5.5 0 01-.708 0l-4-4a.5.5 0 01.708-.708L7.5 13.293V1.5A.5.5 0 018 1z"/></svg>
+                Import
+              </button>
+            </div>
+          </div>
+
+          <div id="sync-status-bar" class="sync-status-bar" hidden></div>
+
+          <section id="import-panel" class="import-panel" hidden>
+            <p class="eyebrow">Import from Browser</p>
+            <p class="import-description">Each bookmark folder becomes a session in your library.</p>
+
+            <div class="import-scope">
+              <label class="import-radio">
+                <input type="radio" name="import-scope" value="all" checked />
+                <span>All bookmark folders</span>
+              </label>
+              <label class="import-radio">
+                <input type="radio" name="import-scope" value="folder" />
+                <span>Specific folder</span>
+              </label>
+            </div>
+
+            <div id="import-folder-row" class="import-folder-row" hidden>
+              <select id="import-folder-select" class="import-folder-select">
+                <option value="">Loading folders…</option>
+              </select>
+            </div>
+
+            <label class="import-ai-toggle">
+              <input type="checkbox" id="import-use-ai" checked />
+              <span>
+                <strong>Enrich with AI</strong>
+                <small>Auto-categorize, tag, and summarize each tab with Gemini</small>
+              </span>
+            </label>
+
+            <button id="import-run" class="primary-button import-run-btn" type="button">
+              Import Bookmarks
+            </button>
+
+            <div id="import-progress" class="import-progress" hidden>
+              <div class="import-progress-row">
+                <span class="import-progress-label">Saving sessions</span>
+                <span id="import-progress-sessions" class="import-progress-status">…</span>
+              </div>
+              <div class="import-progress-row" id="import-ai-row" hidden>
+                <span class="import-progress-label">
+                  AI enriching <span id="import-ai-current" class="import-ai-target"></span>
+                </span>
+                <span id="import-progress-ai" class="import-progress-status">…</span>
+              </div>
+              <div class="import-progress-track">
+                <div id="import-progress-fill" class="import-progress-fill"></div>
+              </div>
+              <div id="import-progress-actions" class="import-progress-actions" hidden>
+                <button id="import-ai-pause" class="ghost-button small-button" type="button">
+                  <svg viewBox="0 0 16 16" fill="currentColor" class="icon" aria-hidden="true"><path d="M5.5 3.5A1.5 1.5 0 017 5v6a1.5 1.5 0 01-3 0V5a1.5 1.5 0 011.5-1.5zm5 0A1.5 1.5 0 0112 5v6a1.5 1.5 0 01-3 0V5a1.5 1.5 0 011.5-1.5z"/></svg>
+                  Pause
+                </button>
+                <button id="import-ai-stop" class="ghost-button small-button" type="button">
+                  <svg viewBox="0 0 16 16" fill="currentColor" class="icon" aria-hidden="true"><path d="M4.646 4.646a.5.5 0 01.708 0L8 7.293l2.646-2.647a.5.5 0 01.708.708L8.707 8l2.647 2.646a.5.5 0 01-.708.708L8 8.707l-2.646 2.647a.5.5 0 01-.708-.708L7.293 8 4.646 5.354a.5.5 0 010-.708z"/></svg>
+                  Stop
+                </button>
+              </div>
+              <p class="import-progress-note">Sessions are usable now — AI keeps improving them in the background</p>
+            </div>
+          </section>
+          <label class="field archive-search">
+            <span>Search Library</span>
+            <input
+              id="archive-filter"
+              type="text"
+              placeholder="Search the Library or click tags and categories to filter"
+            />
+          </label>
+          <div class="archive-filter-selects">
+            <select id="archive-category-select" data-placeholder="Filter by category…">
+              <option value="">Filter by category…</option>
+            </select>
+            <select id="archive-tag-select" data-placeholder="Filter by tag…">
+              <option value="">Filter by tag…</option>
+            </select>
+          </div>
+          <div id="archive-active-filters" class="archive-active-filters" hidden></div>
+          <div id="archive-summary" class="archive-summary">
+            <p class="history-meta">Saved sessions will appear here after you add them to the Library.</p>
+          </div>
+          <div id="library-select-all-row" class="library-select-all-row" hidden>
+            <label class="select-all-label">
+              <input type="checkbox" id="select-all-sessions" />
+              <span>Select all</span>
+            </label>
+          </div>
+          <div id="recent-archives" class="history-list">
+            <div class="empty-state compact-empty">
+              <h3>No library entries yet</h3>
+              <p>Save a session to the Library so you can reopen those tabs later.</p>
+            </div>
+          </div>
+          <div id="bulk-delete-bar" class="bulk-delete-bar" hidden>
+            <span id="bulk-delete-count" class="bulk-delete-count"></span>
+            <button id="bulk-delete-confirm" class="danger-button small-button" type="button">Delete selected</button>
+            <button id="bulk-delete-cancel" class="ghost-button small-button" type="button">Clear selection</button>
+          </div>
+        </aside>
+
+        <div id="workspace-pane" class="workspace-column">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Workspace</p>
+              <h2 tabindex="-1">Generate a project kit</h2>
+            </div>
+            <div class="workspace-heading-actions">
+              <div class="workspace-export-group" id="workspace-export-group" hidden>
+                <span id="workspace-export-status" class="workspace-export-status"></span>
+                <button id="workspace-export-obsidian" class="ghost-button small-button" type="button">
+                  Export to Obsidian
+                </button>
+              </div>
+              <button id="workspace-new-project" class="ghost-button small-button" type="button" hidden title="Clear this project and start a new topic search">
+                New Search
+              </button>
+            </div>
+          </div>
+
+          <div id="workspace-search-zone" class="workspace-search-zone">
+            <label class="field">
+              <span>Focus Area</span>
+              <input
+                id="workspace-topic"
+                type="text"
+                placeholder="e.g. AI development with Python, React performance, product management"
+              />
+            </label>
+            <div class="workspace-search-row">
+              <button id="workspace-search-btn" class="primary-button" type="button">
+                Search Library
+              </button>
+              <span class="workspace-coming-soon-chip" tabindex="0"
+                title="Currently, Workspace can only analyse public web pages (articles, docs, blog posts, GitHub, PDFs). YouTube videos and social media posts require different handling — video transcript extraction for YouTube and authenticated access for social sites. We're working on a reliable solution for both.">
+                <span class="workspace-coming-soon-dot" aria-hidden="true">•</span>
+                YouTube &amp; social media coming soon
+              </span>
+            </div>
+            <p id="workspace-status" class="workspace-status" aria-live="polite"></p>
+          </div>
+
+          <div id="workspace-results-zone" class="workspace-results-zone" hidden>
+            <div class="workspace-results-header">
+              <p class="eyebrow">Library Matches</p>
+              <span id="workspace-results-count" class="category-pill item-count-pill"></span>
+            </div>
+
+            <div id="workspace-disambig-banner" class="workspace-disambig-banner" hidden>
+              <div class="workspace-disambig-icon" aria-hidden="true">?</div>
+              <div class="workspace-disambig-text">
+                <p id="workspace-disambig-question" class="workspace-disambig-question"></p>
+                <div id="workspace-disambig-chips" class="workspace-disambig-chips"></div>
+              </div>
+            </div>
+            <p class="workspace-results-hint">
+              Top matches from your Library. Review why each source matched, then deselect any you do not want before generating.
+            </p>
+            <div class="workspace-generate-row">
+              <button id="workspace-generate-btn" class="primary-button" type="button">
+                <svg viewBox="0 0 16 16" fill="currentColor" class="icon tab-ai-icon" aria-hidden="true"><path d="M8 0L9.5 6.5L16 8L9.5 9.5L8 16L6.5 9.5L0 8L6.5 6.5Z"/></svg>
+                Generate Project Kit
+              </button>
+            </div>
+            <div id="workspace-results-list" class="workspace-results-list"></div>
+          </div>
+
+          <div id="workspace-project-zone" class="workspace-project-zone" hidden>
+            <div id="workspace-project-content" class="workspace-project-content"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="import-confirm-modal" class="modal-overlay" hidden>
+      <section
+        class="modal-panel import-confirm-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="import-confirm-title"
+      >
+        <div class="modal-header">
+          <div>
+            <p class="eyebrow">Confirm Import</p>
+            <h2 id="import-confirm-title">Import Bookmarks</h2>
+          </div>
+          <button
+            id="import-confirm-close"
+            class="ghost-button small-button"
+            type="button"
+            aria-label="Close confirmation"
+          >
+            Close
+          </button>
+        </div>
+
+        <div class="import-confirm-summary">
+          <div class="import-confirm-stats">
+            <div class="import-confirm-stat">
+              <strong id="import-confirm-session-count">—</strong>
+              <span>sessions</span>
+            </div>
+            <div class="import-confirm-stat">
+              <strong id="import-confirm-tab-count">—</strong>
+              <span>total tabs</span>
+            </div>
+            <div class="import-confirm-stat">
+              <strong id="import-confirm-inherited-count">—</strong>
+              <span>already enriched</span>
+            </div>
+          </div>
+          <p id="import-confirm-preview" class="import-confirm-preview"></p>
+        </div>
+
+        <label class="settings-option import-confirm-ai-toggle">
+          <input id="import-confirm-use-ai" type="checkbox" />
+          <span>
+            <strong>Enrich with AI</strong>
+            <small id="import-confirm-ai-copy">Auto-categorise, tag, and summarise each tab with Gemini. URLs already enriched in your library will be skipped.</small>
+          </span>
+        </label>
+
+        <p id="import-confirm-status" class="import-confirm-status" aria-live="polite"></p>
+
+        <div class="modal-actions">
+          <button id="import-confirm-cancel" class="ghost-button" type="button">Cancel</button>
+          <button id="import-confirm-start" class="primary-button" type="button">
+            <svg viewBox="0 0 16 16" fill="currentColor" class="icon" aria-hidden="true"><path fill-rule="evenodd" d="M8 1a.5.5 0 01.5.5v11.793l3.146-3.147a.5.5 0 01.708.708l-4 4a.5.5 0 01-.708 0l-4-4a.5.5 0 01.708-.708L7.5 13.293V1.5A.5.5 0 018 1z"/></svg>
+            Start Import
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <div id="workspace-prompt-modal" class="modal-overlay" hidden>
+      <section
+        class="modal-panel workspace-prompt-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="workspace-prompt-title"
+      >
+        <div class="modal-header">
+          <div>
+            <p class="eyebrow">Review Prompt</p>
+            <h2 id="workspace-prompt-title">Generate Project Kit</h2>
+          </div>
+          <button
+            id="workspace-prompt-close"
+            class="ghost-button small-button"
+            type="button"
+            aria-label="Close prompt editor"
+          >
+            Close
+          </button>
+        </div>
+        <p id="workspace-prompt-summary" class="workspace-prompt-summary"></p>
+        <label class="field workspace-prompt-field">
+          <span class="workspace-prompt-label">Prompt — tailor the project kit before generation</span>
+          <textarea
+            id="workspace-prompt-textarea"
+            class="workspace-prompt-textarea"
+            spellcheck="false"
+          ></textarea>
+        </label>
+        <div class="modal-actions">
+          <button id="workspace-prompt-cancel" class="ghost-button" type="button">Cancel</button>
+          <button id="workspace-prompt-confirm" class="primary-button" type="button">
+            <svg viewBox="0 0 16 16" fill="currentColor" class="icon tab-ai-icon" aria-hidden="true"><path d="M8 0L9.5 6.5L16 8L9.5 9.5L8 16L6.5 9.5L0 8L6.5 6.5Z"/></svg>
+            Generate
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <div id="ai-selection-modal" class="modal-overlay" hidden>
+      <section
+        class="modal-panel ai-selection-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ai-selection-title"
+      >
+        <div class="modal-header">
+          <div>
+            <p class="eyebrow">AI Scope</p>
+            <h2 id="ai-selection-title">Review AI Selection</h2>
+          </div>
+          <button
+            id="ai-selection-close"
+            class="ghost-button small-button"
+            type="button"
+            aria-label="Close AI selection"
+          >
+            Close
+          </button>
+        </div>
+        <p id="ai-selection-summary" class="panel-note"></p>
+        <div id="ai-selection-session-list" class="ai-selection-session-list"></div>
+        <div class="modal-actions">
+          <button id="ai-selection-cancel" class="ghost-button" type="button">Cancel</button>
+          <button id="ai-selection-confirm" class="primary-button" type="button">Enrich with AI</button>
+        </div>
+      </section>
+    </div>
+
+    <template id="category-template">
+      <article class="category-card">
+        <div class="category-header">
+          <button class="category-toggle" type="button" aria-expanded="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon chevron-icon" aria-hidden="true"><polyline points="4 6 8 10 12 6"/></svg>
+          </button>
+          <label class="field compact-field">
+            <span>Category</span>
+            <input class="category-name-input" type="text" />
+          </label>
+          <div class="category-rename-actions">
+            <button class="category-action-btn category-rename-save" type="button" disabled title="Save category rename" aria-label="Save category rename">Save</button>
+            <button class="category-action-btn category-rename-cancel" type="button" title="Delete category from capture">Delete Category</button>
+          </div>
+          <span class="category-pill item-count-pill"></span>
+        </div>
+        <div class="tab-items"></div>
+      </article>
+    </template>
+
+    <template id="tab-template">
+      <article class="tab-card">
+        <div class="tab-title-row" role="button" tabindex="0" aria-expanded="false" aria-label="Expand tab fields">
+          <div class="tab-heading-copy">
+            <h3 class="tab-title"></h3>
+            <a class="tab-link" target="_blank" rel="noreferrer"></a>
+          </div>
+          <span class="tab-completion-dot" aria-hidden="true" title="Pending"></span>
+          <span class="sr-only tab-completion-sr">Pending</span>
+          <div class="tab-meta-actions">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon chevron-icon tab-expand-glyph" aria-hidden="true"><polyline points="4 6 8 10 12 6"/></svg>
+            <span class="hostname-pill"></span>
+            <button class="ghost-button small-button tab-ai-button" type="button">
+              <svg viewBox="0 0 16 16" fill="currentColor" class="icon tab-ai-icon" aria-hidden="true"><path d="M8 0L9.5 6.5L16 8L9.5 9.5L8 16L6.5 9.5L0 8L6.5 6.5Z"/></svg>
+              <span>Fill with AI</span>
+            </button>
+          </div>
+        </div>
+        <p class="tab-ai-status" aria-live="polite" hidden></p>
+        <div class="tab-chip-row"></div>
+        <div class="field-grid">
+          <label class="field compact-field">
+            <span>Assigned Category</span>
+            <input class="item-category-input" type="text" />
+          </label>
+          <label class="field compact-field">
+            <span>Tags</span>
+            <input
+              class="item-tags-input"
+              type="text"
+              placeholder="research, docs, shopping"
+            />
+          </label>
+          <label class="field full-width">
+            <span>Description</span>
+            <input
+              class="item-description-input"
+              type="text"
+              placeholder="Why this tab is worth keeping"
+            />
+          </label>
+          <label class="field full-width">
+            <span>Summary</span>
+            <textarea
+              class="item-summary-input"
+              rows="3"
+              placeholder="Short summary for later retrieval"
+            ></textarea>
+          </label>
+        </div>
+      </article>
+    </template>
+
+    <template id="history-template">
+      <article class="history-card">
+        <div class="history-top-row">
+          <div class="history-session-main">
+            <button class="history-session-toggle" type="button" aria-expanded="true">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon chevron-icon" aria-hidden="true"><polyline points="4 6 8 10 12 6"/></svg>
+            </button>
+            <div class="history-heading">
+              <h3 class="history-title"></h3>
+              <p class="history-meta"></p>
+            </div>
+          </div>
+          <div class="history-top-right">
+            <span class="ai-enrichment-badge" hidden></span>
+            <span class="category-pill history-count"></span>
+          </div>
+        </div>
+        <div class="history-actions">
+          <button class="ghost-button small-button history-open-session" type="button">
+            Open Session
+          </button>
+          <button class="ghost-button danger-button small-button history-delete-session" type="button">
+            Delete Session
+          </button>
+        </div>
+        <div class="history-item-list"></div>
+      </article>
+    </template>
+
+    <script src="dashboard.js"></script>
+  </body>
+</html>
